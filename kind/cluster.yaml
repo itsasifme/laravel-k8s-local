@@ -13,10 +13,15 @@ nodes:
     extraMounts:
       - hostPath: SRC_DIR
         containerPath: /app-src
-    # localhost:8080 on your machine goes to NodePort 30080 in the cluster,
-    # which is the app service (nginx).
+    # Ports on your machine that go to NodePorts in the cluster.
     extraPortMappings:
+      # localhost:8080 -> the app service (nginx)
       - containerPort: 30080
         hostPort: 8080
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      # localhost:8025 -> the Mailpit web UI
+      - containerPort: 30025
+        hostPort: 8025
         listenAddress: "127.0.0.1"
         protocol: TCP
