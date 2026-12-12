@@ -1,6 +1,6 @@
 # Add the copy-vendor init container as the FIRST init container, so vendor/
 # is ready before migrations run. A JSON patch, because only it can set the
-# position in the list. Used for both the app and worker Deployments.
+# position in the list. Used for the app, worker and scheduler Deployments.
 - op: add
   path: /spec/template/spec/initContainers/0
   value:
