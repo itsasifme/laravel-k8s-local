@@ -11,6 +11,9 @@ resources:
   - mysql.yaml
   - app.yaml
   - worker.yaml
+  - scheduler.yaml
+  - redis.yaml
+  - mailpit.yaml
 
 # Added to every resource. Not used in selectors.
 labels:
