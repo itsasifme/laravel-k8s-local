@@ -19,11 +19,15 @@ configMapGenerator:
       - LARAVEL_OPTIMIZE=false
       # Let opcache check files for changes (see docker/php/php.ini).
       - PHP_OPCACHE_VALIDATE_TIMESTAMPS=1
+      # Turn on Xdebug's step debugger. It only connects to your editor when a
+      # request asks for it (see "Debug with Xdebug" in the README).
+      - XDEBUG_MODE=debug
 
 patches:
   - path: app-patch.yaml
   - path: worker-patch.yaml
+  - path: scheduler-patch.yaml
   - path: vendor-patch.yaml
     target:
       kind: Deployment
-      name: app|worker
+      name: app|worker|scheduler
