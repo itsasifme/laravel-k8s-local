@@ -48,7 +48,7 @@ The same scripts work on Windows, macOS and Linux. Windows with Git Bash needs a
 flowchart LR
     B(["Browser<br/>localhost:8080"]) -->|NodePort 30080| N
 
-    subgraph K["kind cluster (runs in Docker Desktop)"]
+    subgraph K["kind cluster (runs in Docker)"]
         subgraph P["app pod"]
             N["nginx<br/>static files"] -->|127.0.0.1:9000| F["php<br/>php-fpm"]
         end
@@ -74,7 +74,7 @@ flowchart LR
 | `redis` (Deployment) | `redis` | Redis 8 for cache, queue and sessions. Nothing is saved to disk. |
 | `mailpit` (Deployment) | `mailpit` | Catches every email Laravel sends. Read them at http://localhost:8025. |
 
-Both images (`laravel-app:local` and `laravel-nginx:local`) come from one [Dockerfile](docker/Dockerfile).
+Both images (`laravel-app:local` and `laravel-nginx:local`) come from one [Dockerfile](docker/Dockerfile). The worker and scheduler use the app image with a different command.
 
 ## Repo layout
 
@@ -225,12 +225,13 @@ Then check these:
 
 | | Live mode (default) | Image mode |
 |---|---|---|
-| Start it | `./scripts/setup.sh` | `./scripts/setup.sh --image` |
+| Start it | `./scripts/setup.sh` (or `--live` to switch back) | `./scripts/setup.sh --image` |
 | Your code | `src/` is mounted into the pods | copied into the images |
 | See a change | save the file, refresh | `./scripts/redeploy.sh` |
 | New migration | `./scripts/artisan.sh migrate` | runs by itself on redeploy |
 | New package | `./scripts/composer.sh require ...`, then `./scripts/redeploy.sh` | same |
-| Change `config/` or `src/.env` | shows up right away | `./scripts/redeploy.sh` |
+| Change `config/` | shows up right away | `./scripts/redeploy.sh` |
+| Change `src/.env` | shows up right away | not used: it's left out of the image, use `app.env` |
 | Queue worker | `queue:listen`, sees your changes | `queue:work`, faster |
 | Xdebug | installed, starts on a trigger | not installed |
 | Good for | writing code | testing it like production |
