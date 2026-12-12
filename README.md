@@ -15,9 +15,11 @@ Run a Laravel app on a real Kubernetes cluster on your laptop. Windows, macOS or
 
 ---
 
-I wanted to run a Laravel app on real Kubernetes on my laptop, not just Docker Compose. This repo is the setup I ended up with. It runs nginx and php-fpm in one pod (sidecar pattern), a queue worker, and MySQL in a local [kind](https://kind.sigs.k8s.io/) cluster.
+I wanted to run a Laravel app on real Kubernetes on my laptop, not just Docker Compose. This repo is the setup I ended up with. It runs nginx and php-fpm in one pod (sidecar pattern), a queue worker, the scheduler, MySQL, Redis and Mailpit in a local [kind](https://kind.sigs.k8s.io/) cluster.
 
 Edit code in your editor, refresh the browser, and the change is there. Like a Docker Compose bind mount, but on Kubernetes. You can also switch to image mode, where the code is built into the image like in production.
+
+![Edit a file in src/, refresh the browser, and the change is live in the pod](docs/demo.gif)
 
 The same scripts work on Windows, macOS and Linux. Windows with Git Bash needs a few extra fixes (paths get changed, line endings break scripts, `kubectl exec` says "not a TTY"). They are built into the scripts and listed in [Notes per OS](#notes-per-os).
 
@@ -30,7 +32,9 @@ The same scripts work on Windows, macOS and Linux. Windows with Git Bash needs a
 - [Use your own Laravel project](#use-your-own-laravel-project)
 - [Live mode and image mode](#live-mode-and-image-mode)
 - [Daily commands](#daily-commands)
+- [Debug with Xdebug](#debug-with-xdebug)
 - [How it works](#how-it-works)
+- [Compared to other tools](#compared-to-other-tools)
 - [Without the scripts](#without-the-scripts)
 - [Notes per OS](#notes-per-os)
 - [Troubleshooting](#troubleshooting)
@@ -49,18 +53,26 @@ flowchart LR
             N["nginx<br/>static files"] -->|127.0.0.1:9000| F["php<br/>php-fpm"]
         end
         F --> M[("mysql-0<br/>+ volume")]
-        W["worker pod<br/>queue worker"] --> M
+        F --> R[("redis<br/>cache, queue, sessions")]
+        F -->|SMTP| ML["mailpit"]
+        W["worker pod<br/>queue worker"] --> R
+        C["scheduler pod<br/>schedule:work"] --> R
     end
 
+    B2(["Browser<br/>localhost:8025"]) -->|NodePort 30025| ML
     S[/"src/ on your machine"/] -.->|live mode| P
     S -.->|live mode| W
+    S -.->|live mode| C
 ```
 
 | Workload | Containers | What it does |
 |---|---|---|
 | `app` (Deployment) | `nginx`, `php` | nginx serves `public/` and sends PHP requests to php-fpm in the same pod. Migrations run in an init container first. |
 | `worker` (Deployment) | `worker` | Runs queued jobs. Same image as `php`, scales on its own. |
+| `scheduler` (Deployment) | `scheduler` | Runs `php artisan schedule:work`, so your scheduled tasks run every minute. Always 1 pod. |
 | `mysql` (StatefulSet) | `mysql` | MySQL 8.4 with its own volume. |
+| `redis` (Deployment) | `redis` | Redis 8 for cache, queue and sessions. Nothing is saved to disk. |
+| `mailpit` (Deployment) | `mailpit` | Catches every email Laravel sends. Read them at http://localhost:8025. |
 
 Both images (`laravel-app:local` and `laravel-nginx:local`) come from one [Dockerfile](docker/Dockerfile).
 
@@ -69,6 +81,7 @@ Both images (`laravel-app:local` and `laravel-nginx:local`) come from one [Docke
 ```
 .
 ├── src/                    # your Laravel app goes here (empty in git)
+├── docs/                   # demo GIF for this README
 ├── docker/
 │   ├── Dockerfile          # builds both images: app (php-fpm) and nginx
 │   ├── php/                # php.ini, php-fpm pool config, start script
@@ -79,15 +92,19 @@ Both images (`laravel-app:local` and `laravel-nginx:local`) come from one [Docke
 │   │   ├── secrets.env.example # APP_KEY and passwords (becomes a Secret)
 │   │   ├── app.yaml            # app pod: nginx + php-fpm, migrations, NodePort service
 │   │   ├── worker.yaml         # queue worker
-│   │   └── mysql.yaml          # MySQL StatefulSet + headless service
+│   │   ├── scheduler.yaml      # runs schedule:work
+│   │   ├── mysql.yaml          # MySQL StatefulSet + headless service
+│   │   ├── redis.yaml          # Redis for cache, queue and sessions
+│   │   └── mailpit.yaml        # catches emails, web UI on localhost:8025
 │   └── overlays/
 │       ├── live/               # mounts src/ into the pods (default)
 │       │   ├── app-patch.yaml      # src/ mounts for the app pod
 │       │   ├── worker-patch.yaml   # src/ mounts, queue:listen
+│       │   ├── scheduler-patch.yaml # src/ mounts for the scheduler
 │       │   └── vendor-patch.yaml   # copies vendor/ from the image
 │       └── image/              # code comes from the images
 ├── kind/
-│   └── cluster.yaml        # kind cluster template: shares src/, maps localhost:8080
+│   └── cluster.yaml        # kind cluster template: shares src/, maps ports 8080 and 8025
 ├── scripts/
 │   ├── setup.sh            # first-time setup, safe to run again
 │   ├── redeploy.sh         # rebuild images and restart pods
@@ -187,9 +204,9 @@ cd laravel-k8s-local
 ./scripts/setup.sh
 ```
 
-Open **http://localhost:8080**. Now open `src/routes/web.php` in your editor, change something, save, and refresh the browser.
+Open **http://localhost:8080**. Emails your app sends show up at **http://localhost:8025**. Now open `src/routes/web.php` in your editor, change something, save, and refresh the browser.
 
-The first run takes about 5 to 10 minutes. It creates a fresh Laravel app in `src/`, builds the images, creates the cluster and pulls MySQL. Later runs are much faster.
+The first run takes about 5 to 10 minutes. It creates a fresh Laravel app in `src/`, builds the images, creates the cluster and pulls MySQL, Redis and Mailpit. Later runs are much faster.
 
 ## Use your own Laravel project
 
@@ -197,7 +214,7 @@ Put your project in `src/` so that `src/artisan` exists, then run `./scripts/set
 
 Then check these:
 
-- **Settings:** add what your app needs to [k8s/base/app.env](k8s/base/app.env), for example `MAIL_*` or `REDIS_*`. These win over your `src/.env`.
+- **Settings:** add what your app needs to [k8s/base/app.env](k8s/base/app.env). It already points cache, queue and sessions at Redis and mail at Mailpit. These win over your `src/.env`.
 - **Secrets:** put real secrets in `k8s/base/secrets.env`, not in `app.env`. To keep your current `APP_KEY`, paste it there.
 - **PHP extensions:** add them to the `install-php-extensions` line in the [Dockerfile](docker/Dockerfile).
 - **PHP version:** `PHP_VERSION=8.3 ./scripts/setup.sh`
@@ -215,6 +232,7 @@ Then check these:
 | New package | `./scripts/composer.sh require ...`, then `./scripts/redeploy.sh` | same |
 | Change `config/` or `src/.env` | shows up right away | `./scripts/redeploy.sh` |
 | Queue worker | `queue:listen`, sees your changes | `queue:work`, faster |
+| Xdebug | installed, starts on a trigger | not installed |
 | Good for | writing code | testing it like production |
 
 The mode is saved in `.mode`. `redeploy.sh` and later `setup.sh` runs use it, until you pick the other one.
@@ -230,12 +248,16 @@ In live mode, run `redeploy.sh` only after `composer require` or `update`, or wh
 | Run artisan | `./scripts/artisan.sh migrate:status` |
 | Run Composer | `./scripts/composer.sh require laravel/sanctum` |
 | Open tinker | `./scripts/artisan.sh tinker` |
-| Open a shell | `./scripts/shell.sh` (or `nginx`, `worker`, `mysql`) |
+| Open a shell | `./scripts/shell.sh` (or `nginx`, `worker`, `scheduler`, `redis`, `mysql`) |
+| Read sent emails | open http://localhost:8025 |
 | See pods | `kubectl get pods` |
 | Follow Laravel logs | `kubectl logs -f deploy/app -c php` |
 | Follow nginx logs | `kubectl logs -f deploy/app -c nginx` |
 | See migration output | `kubectl logs deploy/app -c migrate` |
 | Follow worker logs | `kubectl logs -f deploy/worker` |
+| See scheduled tasks | `./scripts/artisan.sh schedule:list` |
+| Follow scheduler logs | `kubectl logs -f deploy/scheduler` |
+| Open the Redis CLI | `kubectl exec -it deploy/redis -- redis-cli` |
 | Open the MySQL shell | `kubectl exec -it mysql-0 -- sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'` |
 | Connect a DB tool (TablePlus, DBeaver) | `kubectl port-forward svc/mysql 3307:3306`, then use `127.0.0.1:3307` |
 | Change a setting in `app.env` | Edit `k8s/base/app.env`, then `kubectl apply -k k8s/overlays/$(cat .mode)` |
@@ -262,6 +284,40 @@ Type `:` and a resource name to switch views: `:pods`, `:deploy`, `:sts`, `:svc`
 
 </details>
 
+## Debug with Xdebug
+
+Xdebug is in the live mode image only. It stays off until a request asks for it, so normal pages stay fast. It connects to your editor on port 9003.
+
+**VS Code** with the [PHP Debug](https://marketplace.visualstudio.com/items?itemName=xdebug.php-debug) extension. Add this to `.vscode/launch.json` in the repo root:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Listen for Xdebug (k8s)",
+      "type": "php",
+      "request": "launch",
+      "port": 9003,
+      "pathMappings": { "/var/www": "${workspaceFolder}/src" }
+    }
+  ]
+}
+```
+
+**PhpStorm.** Settings → PHP → Servers: add a server with host `localhost`, port `8080`, turn on path mappings, and map `src/` to `/var/www`. Then click "Start Listening for PHP Debug Connections".
+
+**Start a debug session.** Set a breakpoint, then add `?XDEBUG_TRIGGER=1` to the URL, or use the Xdebug helper extension for your browser. For artisan commands:
+
+```bash
+kubectl exec deploy/app -c php -- env XDEBUG_TRIGGER=1 php artisan your:command
+```
+
+nginx waits up to 5 minutes for PHP, so a request paused at a breakpoint doesn't time out right away.
+
+> [!NOTE]
+> **On Linux**, `host.docker.internal` doesn't exist. Find your machine's address on the kind network with `docker network inspect kind -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}'` (use the IPv4 one, like `172.19.0.1`), add `XDEBUG_CLIENT_HOST=<that address>` to `k8s/base/app.env`, and run `kubectl apply -k k8s/overlays/live`. Docker Desktop on Windows and macOS works as is.
+
 ## How it works
 
 **nginx and php-fpm share one pod.** They are two containers in the `app` pod, so they start, scale and stop together. nginx sends PHP requests to `127.0.0.1:9000`, and php-fpm only listens on localhost, so nothing outside the pod can reach it. The pod is ready only when nginx can reach php-fpm: the readiness probe calls `/fpm-ping`, which nginx forwards to php-fpm's ping page. The liveness probe calls `/healthz`, which only checks nginx, so a slow PHP request never makes Kubernetes restart nginx.
@@ -276,13 +332,24 @@ Type `:` and a resource name to switch views: `:pods`, `:deploy`, `:sts`, `:svc`
 
 **Config comes from env vars.** `k8s/base/app.env` becomes a ConfigMap and `k8s/base/secrets.env` becomes a Secret. Kustomize adds a hash to their names, so when you change one, the pods restart by themselves. Env vars win over values in `src/.env`.
 
-**Migrations run before the app starts.** The `app` pod has init containers that run in order: one waits for MySQL, the next runs `php artisan migrate --force`. Live mode adds one more at the start, `copy-vendor`. So `redeploy.sh` also runs your new migrations. The worker waits until there are no pending migrations, because it needs the `jobs` table. This is also why `app` has 1 replica: two pods would run migrations at the same time.
+**Redis, Mailpit and the scheduler are ready to use.** Cache, queue and sessions use Redis, like most production Laravel apps. To use the database instead, set `SESSION_DRIVER`, `CACHE_STORE` and `QUEUE_CONNECTION` back to `database` in `app.env`. Redis keeps nothing on disk, so a restart empties it. Every email goes to Mailpit, so nothing reaches a real inbox. The scheduler runs `schedule:work` in its own pod, with `Recreate` so two scheduler pods never run at once.
+
+**Migrations run before the app starts.** The `app` pod has init containers that run in order: one waits for MySQL, the next runs `php artisan migrate --force`. Live mode adds one more at the start, `copy-vendor`. So `redeploy.sh` also runs your new migrations. The worker and the scheduler wait until there are no pending migrations, because they use the database too. This is also why `app` has 1 replica: two pods would run migrations at the same time.
 
 **Nothing runs as root** except MySQL's start script, which needs it to set up the data folder. php-fpm runs as `www-data`, nginx uses the [unprivileged image](https://hub.docker.com/r/nginxinc/nginx-unprivileged) on port 8080, all Linux capabilities are dropped, and pods don't get a Kubernetes API token.
 
-**No port-forward for the app.** [kind/cluster.yaml](kind/cluster.yaml) maps `localhost:8080` to NodePort `30080`, which is the `app` service. `kubectl port-forward` stops when you close the terminal or the pod restarts. This doesn't.
+**No port-forward for the app.** [kind/cluster.yaml](kind/cluster.yaml) maps `localhost:8080` to NodePort `30080` (the `app` service) and `localhost:8025` to NodePort `30025` (Mailpit). `kubectl port-forward` stops when you close the terminal or the pod restarts. This doesn't.
 
 **Images are loaded, not pulled.** kind can't see images on your machine, so `kind load docker-image` copies them into the cluster. The manifests use the tag `local` with `imagePullPolicy: IfNotPresent`. With `:latest`, Kubernetes would try to pull from Docker Hub and fail.
+
+## Compared to other tools
+
+| | Runs on | Good for |
+|---|---|---|
+| [Laravel Sail](https://laravel.com/docs/sail) | Docker Compose | The official and easiest way to run Laravel in Docker. Pick it if you don't need Kubernetes. |
+| [Laradock](https://laradock.io/) | Docker Compose | Many ready-made services to pick from. Also no Kubernetes. |
+| [DevSpace](https://www.devspace.sh/), [Tilt](https://tilt.dev/), [Skaffold](https://skaffold.dev/) | Any Kubernetes cluster | General tools for working on apps inside Kubernetes. More powerful, but you add a tool and write its config yourself. They don't know Laravel. |
+| **This repo** | kind (Kubernetes in Docker) | A Laravel app on real Kubernetes with plain manifests and a few bash scripts. Only Docker, kind and kubectl are needed. Good for learning Kubernetes with Laravel, or for testing your manifests before they go to a real cluster. |
 
 ## Without the scripts
 
@@ -295,7 +362,7 @@ export MSYS_NO_PATHCONV=1   # Windows Git Bash only, see Notes per OS
 #    in kind/cluster.yaml (setup.sh saves that copy as kind/cluster.local.yaml).
 kind create cluster --name laravel-local --config kind/cluster.local.yaml
 
-# 2. Build both images. For live mode, add --build-arg COMPOSER_DEV=true to both.
+# 2. Build both images. For live mode, add --build-arg DEV_BUILD=true to both.
 docker build -f docker/Dockerfile --target app   -t laravel-app:local .
 docker build -f docker/Dockerfile --target nginx -t laravel-nginx:local .
 
@@ -308,7 +375,7 @@ kubectl apply -k k8s/overlays/live      # or k8s/overlays/image
 kubectl get pods -n laravel -w
 
 # Image mode, after a code change: steps 2 and 3, then
-kubectl rollout restart deployment/app deployment/worker -n laravel
+kubectl rollout restart deployment/app deployment/worker deployment/scheduler -n laravel
 ```
 
 ## Notes per OS
@@ -341,7 +408,7 @@ The scripts already handle everything below. It's here so you know what's going 
 
 ### All systems
 
-**Port 8080 is already used.** Change `hostPort` in [kind/cluster.yaml](kind/cluster.yaml) and `APP_URL` in `k8s/base/app.env`, then run `./scripts/teardown.sh` and `./scripts/setup.sh`. Port mappings only apply when the cluster is created.
+**Port 8080 or 8025 is already used.** Change `hostPort` in [kind/cluster.yaml](kind/cluster.yaml) (and `APP_URL` in `k8s/base/app.env` for 8080), then run `./scripts/teardown.sh` and `./scripts/setup.sh`. Port mappings only apply when the cluster is created.
 
 ## Troubleshooting
 
@@ -365,6 +432,10 @@ kubectl logs deploy/app -c migrate
 
 **App pod stuck at `ContainerCreating` in live mode.** Same cause as above: the node has no `/app-src`. Check with `kubectl describe pod -l app.kubernetes.io/name=app`.
 
+**http://localhost:8025 doesn't open.** Your cluster was created before Mailpit was added, so port 8025 isn't mapped. Run `kubectl port-forward svc/mailpit 8025` for now, or run `./scripts/teardown.sh` and `./scripts/setup.sh` to fix it for good.
+
+**Xdebug doesn't stop at breakpoints.** Check that your editor listens on port 9003, that the request has the trigger (`?XDEBUG_TRIGGER=1`), and that the path mapping is `/var/www` → `src/`. Xdebug is only in live mode: check `cat .mode`. On Linux, see the note in [Debug with Xdebug](#debug-with-xdebug).
+
 **Something else.** `kubectl describe pod -l app.kubernetes.io/name=app` usually tells you why.
 
 ## Clean up
@@ -381,7 +452,8 @@ This is for local development and for learning Kubernetes. For a real cluster yo
 
 - Images pushed to a registry with a real tag (the git SHA), not loaded with kind
 - Secrets from a secret manager (Sealed Secrets, External Secrets), not a file
-- A managed database (RDS, Cloud SQL), not MySQL in a pod
+- A managed database (RDS, Cloud SQL) and Redis (ElastiCache, Memorystore), not pods
+- A real mail service (SES, Postmark), not Mailpit
 - Migrations in a Job, so the app can run more than 1 replica
 - An Ingress or Gateway with TLS, plus an HPA for scaling
 
