@@ -91,6 +91,20 @@ jobs:
           done
           exit 1
 
+      - name: Check the cache uses Redis
+        run: |
+          # Laravel hashes cache key names, so look for any cache key.
+          bash scripts/artisan.sh tinker --execute="Cache::put('ci-key', 'ok', 60);"
+          kubectl exec deploy/redis -- redis-cli --scan --pattern '*cache*' | grep cache
+
+      - name: Check emails reach Mailpit
+        run: |
+          bash scripts/artisan.sh tinker --execute="Mail::raw('hi', fn (\$m) => \$m->to('ci@example.com')->subject('CI mail'));"
+          curl -fsS http://localhost:8025/api/v1/messages | grep "CI mail"
+
+      - name: Check Xdebug is loaded in live mode
+        run: kubectl exec deploy/app -c php -- php -m | grep -i xdebug
+
       - name: Run composer.sh
         run: bash scripts/composer.sh show laravel/framework
 
@@ -100,6 +114,12 @@ jobs:
       # The route is now baked into the image, so it still works.
       - name: Check the app answers in image mode
         run: curl -fsS http://localhost:8080/ci-live | grep "live mode works"
+
+      - name: Check Xdebug is not in the image mode build
+        run: |
+          if kubectl exec deploy/app -c php -- php -m | grep -i xdebug; then
+            exit 1
+          fi
 
       - name: Run redeploy
         run: bash scripts/redeploy.sh
@@ -112,3 +132,5 @@ jobs:
           kubectl logs deploy/app -c migrate --tail=50 || true
           kubectl logs deploy/app -c php --tail=50 || true
           kubectl logs deploy/app -c nginx --tail=50 || true
+          kubectl logs deploy/worker --tail=50 || true
+          kubectl logs deploy/scheduler --tail=50 || true
