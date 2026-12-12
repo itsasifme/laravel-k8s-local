@@ -2,12 +2,13 @@
 #
 # First-time setup. Safe to run again.
 #   1. Creates a new Laravel app in src/ if src/ is empty
-#   2. Creates k8s/base/secrets.env with random passwords
+#   2. Creates k8s/base/secrets.env with a random APP_KEY and passwords,
+#      if it doesn't exist yet
 #   3. Creates the kind cluster, with src/ shared into it
 #   4. Builds the images, loads them into the cluster and deploys
 #
 # Usage:
-#   ./scripts/setup.sh           # live mode: edits in src/ show up right away
+#   ./scripts/setup.sh           # the saved mode, or live mode the first time
 #   ./scripts/setup.sh --image   # image mode: code is copied into the images
 #   ./scripts/setup.sh --live    # back to live mode
 #
