@@ -19,7 +19,7 @@ I wanted to run a Laravel app on real Kubernetes on my laptop, not just Docker C
 
 Edit code in your editor, refresh the browser, and the change is there. Like a Docker Compose bind mount, but on Kubernetes. You can also switch to image mode, where the code is built into the image like in production.
 
-![Edit a file in src/, refresh the browser, and the change is live in the pod](docs/demo.gif)
+![setup.sh starts the cluster, a code edit shows up after a refresh, and emails land in Mailpit](docs/demo.gif)
 
 The same scripts work on Windows, macOS and Linux. Windows with Git Bash needs a few extra fixes (paths get changed, line endings break scripts, `kubectl exec` says "not a TTY"). They are built into the scripts and listed in [Notes per OS](#notes-per-os).
 
