@@ -26,7 +26,8 @@ readonly NAMESPACE="laravel"
 readonly APP_IMAGE="laravel-app:local"
 readonly NGINX_IMAGE="laravel-nginx:local"
 readonly BASE_IMAGE="laravel-base:local"
-readonly APP_URL="http://localhost:8080" # the port comes from kind/cluster.yaml
+readonly APP_URL="http://localhost:8080"  # ports come from kind/cluster.yaml
+readonly MAIL_URL="http://localhost:8025" # Mailpit web UI
 readonly KUBE_CONTEXT="kind-${CLUSTER_NAME}"
 readonly NODE_NAME="${CLUSTER_NAME}-control-plane"
 
@@ -170,6 +171,14 @@ prepare_live_src() {
 }
 
 #######################################
+# Warn if the cluster was created before the Mailpit port existed.
+#######################################
+check_mailpit_port() {
+  docker port "${NODE_NAME}" 30025 >/dev/null 2>&1 \
+    || info "Note: this cluster has no Mailpit port. Use 'kubectl port-forward svc/mailpit 8025', or run teardown.sh and setup.sh once."
+}
+
+#######################################
 # Stop if the cluster was created without the src/ mount (live mode needs it).
 #######################################
 require_src_mount() {
@@ -180,13 +189,13 @@ require_src_mount() {
 #######################################
 # Build the app and nginx images.
 # Arguments:
-#   Mode: live or image. Live mode adds Composer dev packages, because
-#   the pods use the image's vendor/ folder (see k8s/overlays/live).
+#   Mode: live or image. Live mode adds Composer dev packages (the pods
+#   use the image's vendor/ folder, see k8s/overlays/live) and Xdebug.
 #######################################
 build_images() {
   info "Building images (the first build takes a few minutes)"
-  local composer_dev=false
-  [[ "$1" == live ]] && composer_dev=true
+  local dev_build=false
+  [[ "$1" == live ]] && dev_build=true
 
   local target image
   for target in app nginx; do
@@ -194,7 +203,7 @@ build_images() {
     [[ "${target}" == "nginx" ]] && image="${NGINX_IMAGE}"
     docker build --file docker/Dockerfile --target "${target}" \
       --build-arg PHP_VERSION="${PHP_VERSION}" \
-      --build-arg COMPOSER_DEV="${composer_dev}" \
+      --build-arg DEV_BUILD="${dev_build}" \
       --tag "${image}" .
   done
 }
@@ -225,14 +234,15 @@ apply_manifests() {
 # The tag stays the same, so Kubernetes won't notice a new image by itself.
 #######################################
 restart_app() {
-  info "Restarting app and worker"
-  kc rollout restart deployment/app deployment/worker
+  info "Restarting app, worker and scheduler"
+  kc rollout restart deployment/app deployment/worker deployment/scheduler
 }
 
 wait_ready() {
   info "Waiting for pods (the first run pulls MySQL, give it a minute or two)"
   local resource
-  for resource in statefulset/mysql deployment/app deployment/worker; do
+  for resource in statefulset/mysql deployment/redis deployment/mailpit \
+    deployment/app deployment/worker deployment/scheduler; do
     kc rollout status "${resource}" --timeout=5m
   done
 }
