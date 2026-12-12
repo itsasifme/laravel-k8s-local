@@ -1,0 +1,31 @@
+# Mount your src/ folder (vendor/ comes from the image, see app-patch.yaml).
+# No command change needed: schedule:work already starts a fresh process
+# every minute, so it sees your changes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheduler
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: wait-for-migrations
+          volumeMounts:
+            - name: src
+              mountPath: /var/www
+            - name: vendor
+              mountPath: /var/www/vendor
+      containers:
+        - name: scheduler
+          volumeMounts:
+            - name: src
+              mountPath: /var/www
+            - name: vendor
+              mountPath: /var/www/vendor
+      volumes:
+        - name: src
+          hostPath:
+            path: /app-src
+            type: Directory
+        - name: vendor
+          emptyDir: {}
