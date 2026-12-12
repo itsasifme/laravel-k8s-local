@@ -25,8 +25,8 @@ spec:
           type: RuntimeDefault
 
       initContainers:
-        # The app pod runs the migrations. Wait for them, because the worker
-        # needs the jobs and cache tables. This also waits for MySQL.
+        # The app pod runs the migrations. Wait for them, because jobs often
+        # use the database (and failed jobs are saved there). This also waits for MySQL.
         - name: wait-for-migrations
           image: laravel-app:local
           imagePullPolicy: IfNotPresent
