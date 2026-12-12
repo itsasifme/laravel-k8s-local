@@ -239,7 +239,7 @@ restart_app() {
 }
 
 wait_ready() {
-  info "Waiting for pods (the first run pulls MySQL, give it a minute or two)"
+  info "Waiting for pods (the first run pulls MySQL, Redis and Mailpit, give it a minute or two)"
   local resource
   for resource in statefulset/mysql deployment/redis deployment/mailpit \
     deployment/app deployment/worker deployment/scheduler; do
