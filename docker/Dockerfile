@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 #
-# One Dockerfile, two images. Both run in the same Kubernetes pod.
-#   --target app    php-fpm with your Laravel code
+# One Dockerfile, two images. Both run in the same Kubernetes pod (app).
+#   --target app    php-fpm with your Laravel code (the worker and
+#                   scheduler pods use it too)
 #   --target nginx  nginx with your public/ files and built assets
 #
 # Build from the repo root (scripts/redeploy.sh does this for you):
