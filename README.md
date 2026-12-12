@@ -4,7 +4,7 @@
 
 Run a Laravel app on a real Kubernetes cluster on your laptop. Windows, macOS or Linux. One command.
 
-[![CI](https://github.com/itsasifme/laravel-k8s-local/actions/workflows/ci.yml/badge.svg)](https://github.com/itsasifme/laravel-k8s-local/actions/workflows/ci.yml)
+[![Lint and test on kind](https://github.com/itsasifme/laravel-k8s-local/actions/workflows/ci.yml/badge.svg)](https://github.com/itsasifme/laravel-k8s-local/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-555)
 ![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
