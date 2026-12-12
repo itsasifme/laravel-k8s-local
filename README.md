@@ -19,7 +19,7 @@ I wanted to run a Laravel app on real Kubernetes on my laptop, not just Docker C
 
 Edit code in your editor, refresh the browser, and the change is there. Like a Docker Compose bind mount, but on Kubernetes. You can also switch to image mode, where the code is built into the image like in production.
 
-![Edit a file in src/, refresh the browser, and the change is live in the pod](docs/demo.gif)
+![setup.sh starts the cluster, a code edit shows up after a refresh, and emails land in Mailpit](docs/demo.gif)
 
 The same scripts work on Windows, macOS and Linux. Windows with Git Bash needs a few extra fixes (paths get changed, line endings break scripts, `kubectl exec` says "not a TTY"). They are built into the scripts and listed in [Notes per OS](#notes-per-os).
 
@@ -324,7 +324,7 @@ nginx waits up to 5 minutes for PHP, so a request paused at a breakpoint doesn't
 
 **Redeploys don't drop requests.** The new pod starts and gets ready before the old one stops. Both containers have a 5-second `preStop` sleep, so the old pod keeps answering while Kubernetes moves traffic away from it.
 
-**How live mode gets your code into the pods.** kind shares your `src/` folder with the cluster node at `/app-src` ([kind/cluster.yaml](kind/cluster.yaml)). The live overlay mounts it at `/var/www` in the php, nginx and worker containers. It also turns on two settings: opcache checks files for changes (at most every 2 seconds), and Laravel doesn't cache config or routes at start. Without them, you'd keep seeing old code.
+**How live mode gets your code into the pods.** kind shares your `src/` folder with the cluster node at `/app-src` ([kind/cluster.yaml](kind/cluster.yaml)). The live overlay mounts it at `/var/www` in the php, nginx, worker and scheduler containers. It also turns on two settings: opcache checks files for changes (at most every 2 seconds), and Laravel doesn't cache config or routes at start. Without them, you'd keep seeing old code.
 
 **Except `vendor/`.** Reading a file through the mount is about 250 times slower than from the pod's own disk on Windows, and `vendor/` has thousands of files. With it mounted, a page took 2 to 5 seconds. So in live mode the image is built with Composer dev packages, and an init container copies its `vendor/` to a local volume at pod start. Pages now take about 0.3 seconds. That's why a new package needs `redeploy.sh`. Your `src/vendor` is still there for your editor's autocomplete.
 

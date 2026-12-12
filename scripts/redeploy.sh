@@ -4,7 +4,8 @@
 # New migrations run by themselves when the app pod starts.
 #
 # Image mode: run this after every code change.
-# Live mode: only needed after you change docker/ or k8s/.
+# Live mode: only needed after composer require or update,
+# or after you change docker/ or k8s/.
 #
 # Usage: ./scripts/redeploy.sh
 
