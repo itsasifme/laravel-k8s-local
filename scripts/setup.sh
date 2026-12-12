@@ -106,7 +106,9 @@ main() {
   fi
   wait_ready
 
+  check_mailpit_port
   ok "Done (${mode} mode). Open ${APP_URL}"
+  ok "Emails Laravel sends: ${MAIL_URL}"
   if [[ "${mode}" == live ]]; then
     ok "Edit files in src/ and refresh the browser. No rebuild needed."
   fi
