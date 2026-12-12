@@ -6,7 +6,7 @@
 #
 # Build from the repo root (scripts/redeploy.sh does this for you):
 #   docker build --file docker/Dockerfile --target app --tag laravel-app:local .
-# For live mode, add: --build-arg COMPOSER_DEV=true
+# For live mode, add: --build-arg DEV_BUILD=true
 
 ARG PHP_VERSION=8.4
 ARG NODE_VERSION=24
@@ -18,7 +18,7 @@ FROM php:${PHP_VERSION}-fpm-alpine AS base
 
 # This tool installs PHP extensions and their system packages in one step.
 COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions pdo_mysql bcmath intl opcache pcntl zip
+RUN install-php-extensions pdo_mysql bcmath intl opcache pcntl zip redis
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 ENV COMPOSER_ALLOW_SUPERUSER=1 \
@@ -36,16 +36,16 @@ FROM base AS vendor
 
 # Live mode builds with dev packages too (scripts/_common.sh sets this),
 # because the pods use this vendor/ folder, not the one in src/.
-ARG COMPOSER_DEV=false
+ARG DEV_BUILD=false
 
 # Composer files first, so Docker reuses this layer when only PHP code changes.
 COPY src/composer.* ./
 RUN --mount=type=cache,target=/tmp/composer-cache \
-    if [ "${COMPOSER_DEV}" = "true" ]; then no_dev=""; else no_dev="--no-dev"; fi \
+    if [ "${DEV_BUILD}" = "true" ]; then no_dev=""; else no_dev="--no-dev"; fi \
     && composer install ${no_dev} --no-scripts --no-autoloader --prefer-dist --no-interaction
 
 COPY src/ ./
-RUN if [ "${COMPOSER_DEV}" = "true" ]; then no_dev=""; else no_dev="--no-dev"; fi \
+RUN if [ "${DEV_BUILD}" = "true" ]; then no_dev=""; else no_dev="--no-dev"; fi \
     && composer dump-autoload --optimize ${no_dev} --no-interaction
 
 # -----------------------------------------------------------------------------
@@ -67,6 +67,10 @@ RUN --mount=type=cache,target=/root/.npm \
 # app: php-fpm
 # -----------------------------------------------------------------------------
 FROM base AS app
+
+# Xdebug only in the live mode image. Image mode stays like production.
+ARG DEV_BUILD=false
+RUN if [ "${DEV_BUILD}" = "true" ]; then install-php-extensions xdebug; fi
 
 COPY --from=vendor /var/www ./
 COPY --from=assets /var/www/public/build ./public/build
