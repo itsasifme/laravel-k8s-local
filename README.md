@@ -457,7 +457,3 @@ This is for local development and for learning Kubernetes. For a real cluster yo
 - A real mail service (SES, Postmark), not Mailpit
 - Migrations in a Job, so the app can run more than 1 replica
 - An Ingress or Gateway with TLS, plus an HPA for scaling
-
-## License
-
-[MIT](LICENSE)
